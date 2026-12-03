@@ -25,14 +25,35 @@ function normalizarTexto(texto = '') {
     .trim();
 }
 
-export default function FidelizacaoAdmin({ barbeariaId }) {
+function interpretarBooleano(valor, padrao = true) {
+  if (typeof valor === 'boolean') return valor;
+  if (valor === 0 || valor === '0' || String(valor).toLowerCase() === 'false') {
+    return false;
+  }
+  if (valor === 1 || valor === '1' || String(valor).toLowerCase() === 'true') {
+    return true;
+  }
+  return padrao;
+}
+
+export default function FidelizacaoAdmin({ barbeariaId, onStatusChange }) {
+  const storageKey = barbeariaId ? `fidelidade_ativa_${barbeariaId}` : null;
+
   const [clientes, setClientes] = useState([]);
   const [fidelidadeMap, setFidelidadeMap] = useState({});
   const [resgatesHistorico, setResgatesHistorico] = useState([]);
   const [busca, setBusca] = useState('');
   const [metaSelos, setMetaSelos] = useState(10);
   const [metaSelosInput, setMetaSelosInput] = useState(10);
-  const [fidelidadeAtiva, setFidelidadeAtiva] = useState(true);
+  const [fidelidadeAtiva, setFidelidadeAtiva] = useState(() => {
+    if (typeof window !== 'undefined' && barbeariaId) {
+      const salvo = window.sessionStorage.getItem(`fidelidade_ativa_${barbeariaId}`);
+      if (salvo === 'false') return false;
+      if (salvo === 'true') return true;
+    }
+    return true;
+  });
+  const [salvandoStatus, setSalvandoStatus] = useState(false);
   const [abaAtiva, setAbaAtiva] = useState('clientes');
   const [loading, setLoading] = useState(false);
 
@@ -41,6 +62,15 @@ export default function FidelizacaoAdmin({ barbeariaId }) {
   const [nomeEdit, setNomeEdit] = useState('');
   const [telefoneEdit, setTelefoneEdit] = useState('');
   const [salvandoCliente, setSalvandoCliente] = useState(false);
+
+  const sincronizarCacheLocal = useCallback(
+    (ativo) => {
+      if (typeof window !== 'undefined' && storageKey) {
+        window.sessionStorage.setItem(storageKey, String(Boolean(ativo)));
+      }
+    },
+    [storageKey]
+  );
 
   const carregarResgates = useCallback(async () => {
     if (!barbeariaId) return;
@@ -55,21 +85,26 @@ export default function FidelizacaoAdmin({ barbeariaId }) {
   }, [barbeariaId]);
 
   useEffect(() => {
+    let ativo = true;
+
     async function carregarDadosFidelidade() {
       if (!barbeariaId) return;
       setLoading(true);
 
       try {
-        const { data: barbData } = await supabase
+        const { data: barbData, error: barbError } = await supabase
           .from('barbearias')
           .select('fidelidade_ativa, meta_selos')
           .eq('id', barbeariaId)
           .single();
 
-        if (barbData) {
-          if (typeof barbData.fidelidade_ativa === 'boolean') {
-            setFidelidadeAtiva(barbData.fidelidade_ativa);
-          }
+        if (!ativo) return;
+
+        if (!barbError && barbData) {
+          const statusBanco = interpretarBooleano(barbData.fidelidade_ativa, true);
+          setFidelidadeAtiva(statusBanco);
+          sincronizarCacheLocal(statusBanco);
+
           if (barbData.meta_selos) {
             setMetaSelos(barbData.meta_selos);
             setMetaSelosInput(barbData.meta_selos);
@@ -81,6 +116,8 @@ export default function FidelizacaoAdmin({ barbeariaId }) {
           .select('*')
           .eq('barbearia_id', barbeariaId);
 
+        if (!ativo) return;
+
         const unicosClientes = Array.from(
           new Map((cliData || []).map((c) => [c.id, c])).values()
         );
@@ -90,6 +127,8 @@ export default function FidelizacaoAdmin({ barbeariaId }) {
           .from('fidelidade_clientes')
           .select('*')
           .eq('barbearia_id', barbeariaId);
+
+        if (!ativo) return;
 
         const mapa = {};
         (fidData || []).forEach((f) => {
@@ -105,25 +144,53 @@ export default function FidelizacaoAdmin({ barbeariaId }) {
       } catch (err) {
         console.error('Erro ao carregar dados de fidelização:', err);
       } finally {
-        setLoading(false);
+        if (ativo) setLoading(false);
       }
     }
 
     carregarDadosFidelidade();
-  }, [barbeariaId, carregarResgates]);
+
+    return () => {
+      ativo = false;
+    };
+  }, [barbeariaId, carregarResgates, sincronizarCacheLocal]);
 
   const alternarStatusFidelidade = async () => {
-    const novoStatus = !fidelidadeAtiva;
+    if (!barbeariaId || salvandoStatus) return;
+
+    const statusAnterior = fidelidadeAtiva;
+    const novoStatus = !statusAnterior;
+
+    setSalvandoStatus(true);
+    setFidelidadeAtiva(novoStatus);
+    sincronizarCacheLocal(novoStatus);
+
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('barbearias')
         .update({ fidelidade_ativa: novoStatus })
-        .eq('id', barbeariaId);
+        .eq('id', barbeariaId)
+        .select('fidelidade_ativa')
+        .single();
 
       if (error) throw error;
-      setFidelidadeAtiva(novoStatus);
+
+      const statusConfirmado = interpretarBooleano(
+        data?.fidelidade_ativa,
+        novoStatus
+      );
+      setFidelidadeAtiva(statusConfirmado);
+      sincronizarCacheLocal(statusConfirmado);
+
+      if (typeof onStatusChange === 'function') {
+        onStatusChange(statusConfirmado);
+      }
     } catch (err) {
+      setFidelidadeAtiva(statusAnterior);
+      sincronizarCacheLocal(statusAnterior);
       alert('Erro ao atualizar status: ' + err.message);
+    } finally {
+      setSalvandoStatus(false);
     }
   };
 
@@ -445,7 +512,9 @@ export default function FidelizacaoAdmin({ barbeariaId }) {
           <button
             type="button"
             onClick={alternarStatusFidelidade}
-            className={`w-10 h-6 flex items-center rounded-full p-1 transition-colors duration-300 cursor-pointer shrink-0 ${
+            disabled={salvandoStatus}
+            aria-pressed={fidelidadeAtiva}
+            className={`w-10 h-6 flex items-center rounded-full p-1 transition-colors duration-300 cursor-pointer shrink-0 disabled:opacity-60 ${
               fidelidadeAtiva ? 'bg-emerald-500' : 'bg-stone-700'
             }`}
           >
@@ -808,3 +877,4 @@ export default function FidelizacaoAdmin({ barbeariaId }) {
     </div>
   );
 }
+
