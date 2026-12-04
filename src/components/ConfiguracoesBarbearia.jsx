@@ -6,7 +6,7 @@ import {
   Send, X, MessageSquare, Bot, Grid, Palette,
   Clock, Trash2, Upload, Image as ImageIcon,
   Link as LinkIcon, Timer, Mail, Lock, CalendarOff, Globe,
-  ZoomIn, ZoomOut, RotateCcw, Copy, Eye, EyeOff, ShieldCheck, Building2, Scissors
+  ZoomIn, ZoomOut, RotateCcw, Copy, Eye, EyeOff, ShieldCheck, Building2, Scissors, BellRing, SlidersHorizontal
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import {
@@ -19,6 +19,19 @@ import {
   VARIAVEIS_WHATSAPP,
   renderizarMensagemConfirmacao,
 } from '@/lib/mensagemWhatsapp';
+
+const TEMPLATE_LEMBRETE_PRESENCA_PADRAO =
+  'Olá, *{nome}*! Confirmamos seu horário hoje às *{horario}* na *{barbearia}*?\n\n' +
+  'Responda:\n' +
+  '*1* - Confirmar presença\n' +
+  '*2* - Alterar data\n' +
+  '*3* - Cancelar e liberar horário';
+
+const VARIAVEIS_LEMBRETE_PRESENCA = [
+  { chave: '{nome}', label: 'Cliente' },
+  { chave: '{horario}', label: 'Horário' },
+  { chave: '{barbearia}', label: 'Barbearia' },
+];
 
 const DIAS_SEMANA_NOMES = [
   { key: 'segunda', label: 'Segunda-feira' },
@@ -117,6 +130,20 @@ export default function ConfiguracoesBarbearia({ barbearia, onUpdate }) {
   );
   const textareaWhatsappRef = useRef(null);
 
+  const [confirmacaoPresencaAtiva, setConfirmacaoPresencaAtiva] = useState(
+    Boolean(barbearia?.confirmacao_presenca_ativa)
+  );
+  const [confirmacaoPresencaHorario, setConfirmacaoPresencaHorario] = useState(
+    (barbearia?.confirmacao_presenca_horario || '09:00').slice(0, 5)
+  );
+  const [mensagemConfirmacaoPresenca, setMensagemConfirmacaoPresenca] = useState(
+    barbearia?.mensagem_confirmacao_presenca || TEMPLATE_LEMBRETE_PRESENCA_PADRAO
+  );
+  const textareaLembretePresencaRef = useRef(null);
+
+  const [modalMensagemConfirmacaoOpen, setModalMensagemConfirmacaoOpen] = useState(false);
+  const [modalLembretePresencaOpen, setModalLembretePresencaOpen] = useState(false);
+
   const [email, setEmail] = useState('');
   const [novaSenha, setNovaSenha] = useState('');
   const [mostrarSenha, setMostrarSenha] = useState(false);
@@ -184,6 +211,11 @@ export default function ConfiguracoesBarbearia({ barbearia, onUpdate }) {
     setTemaPersonalizado(resolverTemaBarbearia(barbearia));
     if (barbearia) {
       setMensagemWhatsapp(barbearia.mensagem_whatsapp_confirmacao || TEMPLATE_WHATSAPP_PADRAO);
+      setConfirmacaoPresencaAtiva(Boolean(barbearia.confirmacao_presenca_ativa));
+      setConfirmacaoPresencaHorario((barbearia.confirmacao_presenca_horario || '09:00').slice(0, 5));
+      setMensagemConfirmacaoPresenca(
+        barbearia.mensagem_confirmacao_presenca || TEMPLATE_LEMBRETE_PRESENCA_PADRAO
+      );
     }
   }, [barbearia]);
 
@@ -218,6 +250,37 @@ export default function ConfiguracoesBarbearia({ barbearia, onUpdate }) {
       const novaPosicao = inicio + variavel.length;
       el.setSelectionRange(novaPosicao, novaPosicao);
     });
+  };
+
+  const inserirVariavelLembretePresenca = (variavel) => {
+    const el = textareaLembretePresencaRef.current;
+    if (!el) {
+      setMensagemConfirmacaoPresenca((prev) => `${prev}${variavel}`);
+      return;
+    }
+
+    const inicio = el.selectionStart ?? mensagemConfirmacaoPresenca.length;
+    const fim = el.selectionEnd ?? mensagemConfirmacaoPresenca.length;
+    const novoTexto =
+      mensagemConfirmacaoPresenca.slice(0, inicio) + variavel + mensagemConfirmacaoPresenca.slice(fim);
+
+    setMensagemConfirmacaoPresenca(novoTexto);
+
+    requestAnimationFrame(() => {
+      el.focus();
+      const novaPosicao = inicio + variavel.length;
+      el.setSelectionRange(novaPosicao, novaPosicao);
+    });
+  };
+
+  const renderizarPreviaLembretePresenca = (texto) => {
+    const base = texto && texto.trim() ? texto : TEMPLATE_LEMBRETE_PRESENCA_PADRAO;
+    return base
+      .replace(/\{nome\}/gi, 'Diemerson')
+      .replace(/\{cliente\}/gi, 'Diemerson')
+      .replace(/\{horario\}/gi, '15:00')
+      .replace(/\{hora\}/gi, '15:00')
+      .replace(/\{barbearia\}/gi, nome || 'Seu Estabelecimento');
   };
 
   useEffect(() => {
@@ -548,6 +611,12 @@ export default function ConfiguracoesBarbearia({ barbearia, onUpdate }) {
           ? mensagemWhatsapp
           : null;
 
+      const mensagemLembretePresencaSalvar =
+        mensagemConfirmacaoPresenca.trim() &&
+        mensagemConfirmacaoPresenca.trim() !== TEMPLATE_LEMBRETE_PRESENCA_PADRAO.trim()
+          ? mensagemConfirmacaoPresenca
+          : null;
+
       const { error: erroBarbearia } = await supabase
         .from('barbearias')
         .update({
@@ -564,6 +633,9 @@ export default function ConfiguracoesBarbearia({ barbearia, onUpdate }) {
           antecedencia_minima_minutos: Number(antecedenciaMinima),
           timezone: timezone,
           mensagem_whatsapp_confirmacao: mensagemWhatsappSalvar,
+          confirmacao_presenca_ativa: Boolean(confirmacaoPresencaAtiva),
+          confirmacao_presenca_horario: (confirmacaoPresencaHorario || '09:00').slice(0, 5),
+          mensagem_confirmacao_presenca: mensagemLembretePresencaSalvar,
         })
         .eq('id', barbearia.id);
 
@@ -626,6 +698,13 @@ export default function ConfiguracoesBarbearia({ barbearia, onUpdate }) {
 
   const isRecorteLogo = modalRecorte.tipo === 'logo';
   const dimensoesVisuais = calcularDimensoesVisuaisImagem();
+
+  const usandoMensagemConfirmacaoPadrao =
+    !mensagemWhatsapp.trim() || mensagemWhatsapp.trim() === TEMPLATE_WHATSAPP_PADRAO.trim();
+
+  const usandoMensagemLembretePadrao =
+    !mensagemConfirmacaoPresenca.trim() ||
+    mensagemConfirmacaoPresenca.trim() === TEMPLATE_LEMBRETE_PRESENCA_PADRAO.trim();
 
   return (
     <div className="w-full max-w-4xl mx-auto px-3 sm:px-4 py-2 space-y-2.5 font-sans text-slate-800 select-none pb-28">
@@ -1209,10 +1288,10 @@ export default function ConfiguracoesBarbearia({ barbearia, onUpdate }) {
 
         {/* ================= ATENDIMENTO ================= */}
         {secaoAtiva === 'atendimento' && (
-          <div className="space-y-3 animate-in fade-in duration-200">
+          <div className="space-y-3.5 animate-in fade-in duration-200">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
 
-              <div className="bg-slate-50/80 p-2.5 rounded-2xl border border-slate-200/60 space-y-2 flex flex-col justify-between">
+              <div className="bg-slate-50/80 p-3 rounded-2xl border border-slate-200/60 space-y-2 flex flex-col justify-between">
                 <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider block">Fluxo do Cliente</span>
                 <div className="grid grid-cols-2 gap-2">
                   <div
@@ -1239,7 +1318,7 @@ export default function ConfiguracoesBarbearia({ barbearia, onUpdate }) {
                 </div>
               </div>
 
-              <div className="bg-slate-50/80 p-2.5 rounded-2xl border border-slate-200/60 space-y-2">
+              <div className="bg-slate-50/80 p-3 rounded-2xl border border-slate-200/60 space-y-2">
                 <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider block">Regras & Exceções</span>
 
                 <div className="space-y-0.5">
@@ -1274,70 +1353,95 @@ export default function ConfiguracoesBarbearia({ barbearia, onUpdate }) {
 
             </div>
 
-            <div className="bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200/80 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider block">
-                    Mensagem de Confirmação (WhatsApp)
-                  </span>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    Personalize o texto enviado automaticamente após o agendamento ser confirmado.
-                  </p>
-                </div>
+            {/* CARTÕES COMPACTOS DE MENSAGENS AUTOMÁTICAS (ABREM MODAIS) */}
+            <div className="space-y-2">
+              <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider block px-0.5">
+                Automação de Mensagens (WhatsApp)
+              </span>
 
-                <button
-                  type="button"
-                  onClick={() => setMensagemWhatsapp(TEMPLATE_WHATSAPP_PADRAO)}
-                  style={ESTILO_BOTAO_PRATEADO}
-                  className="px-3 py-1.5 rounded-full border border-white text-[10px] font-bold text-slate-900 cursor-pointer active:scale-95"
-                >
-                  Restaurar padrão
-                </button>
-              </div>
-
-              <div className="space-y-1.5">
-                <span className="text-[10px] font-extrabold text-slate-600 uppercase tracking-wider block">
-                  Inserir variável no texto
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {VARIAVEIS_WHATSAPP.map((v) => (
-                    <button
-                      key={v.chave}
-                      type="button"
-                      onClick={() => inserirVariavelWhatsapp(v.chave)}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {/* CARTÃO 1: CONFIRMAÇÃO IMEDIATA */}
+                <div className="bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200/80 flex flex-col justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <div
                       style={ESTILO_BOTAO_PRATEADO}
-                      className="px-2.5 py-1 rounded-full border border-white text-[10px] font-bold text-slate-900 cursor-pointer active:scale-95"
+                      className="w-9 h-9 rounded-full border border-white text-slate-900 flex items-center justify-center shrink-0"
                     >
-                      + {v.label} ({v.chave})
-                    </button>
-                  ))}
+                      <MessageSquare className="w-4 h-4 stroke-[2.2]" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <h4 className="text-xs font-black text-slate-900 truncate">
+                          Confirmação de Agendamento
+                        </h4>
+                        <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-slate-200/80 text-slate-700 shrink-0">
+                          {usandoMensagemConfirmacaoPadrao ? 'Padrão' : 'Personalizada'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1 leading-snug">
+                        Enviada na hora em que o cliente finaliza um agendamento pelo link.
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setModalMensagemConfirmacaoOpen(true)}
+                    style={ESTILO_BOTAO_PRATEADO}
+                    className="w-full py-2.5 px-3 border border-white text-slate-900 rounded-2xl text-xs font-bold cursor-pointer transition-all flex items-center justify-center gap-2 active:scale-[0.99]"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-slate-800 stroke-[2.2]" />
+                    <span>Configurar Mensagem</span>
+                  </button>
                 </div>
-              </div>
 
-              <textarea
-                ref={textareaWhatsappRef}
-                rows={7}
-                value={mensagemWhatsapp}
-                onChange={(e) => setMensagemWhatsapp(e.target.value)}
-                placeholder={TEMPLATE_WHATSAPP_PADRAO}
-                className="w-full rounded-xl p-3 text-xs leading-relaxed border border-slate-200 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 transition-all"
-              />
+                {/* CARTÃO 2: LEMBRETE AUTOMÁTICO DE PRESENÇA */}
+                <div className="bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200/80 flex flex-col justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <div
+                      style={ESTILO_BOTAO_PRATEADO}
+                      className="w-9 h-9 rounded-full border border-white text-slate-900 flex items-center justify-center shrink-0"
+                    >
+                      <BellRing className="w-4 h-4 stroke-[2.2]" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <h4 className="text-xs font-black text-slate-900 truncate">
+                          Lembrete de Presença
+                        </h4>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[9px] font-black shrink-0 flex items-center gap-1 ${
+                            confirmacaoPresencaAtiva
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-slate-200/80 text-slate-600'
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              confirmacaoPresencaAtiva ? 'bg-emerald-500' : 'bg-slate-400'
+                            }`}
+                          />
+                          {confirmacaoPresencaAtiva
+                            ? `Ativo · ${confirmacaoPresencaHorario}`
+                            : 'Desativado'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1 leading-snug">
+                        Dispara no horário escolhido perguntando se o cliente vai comparecer (1, 2 ou 3).
+                      </p>
+                    </div>
+                  </div>
 
-              <div className="p-3 rounded-xl bg-white border border-slate-200/80 space-y-1">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 block">
-                  Prévia no WhatsApp
-                </span>
-                <pre className="text-xs whitespace-pre-wrap font-sans text-slate-800 leading-relaxed">
-  {renderizarMensagemConfirmacao(mensagemWhatsapp, {
-    cliente: 'Diemerson',
-    local: nome || 'Seu Estabelecimento',
-    servico: 'Corte Degradê',
-    profissional: 'Vidal',
-    data: '21/11/2026',
-    hora: '15:00',
-    valor: 'R$ 45,00',
-  })}
-</pre>
+                  <button
+                    type="button"
+                    onClick={() => setModalLembretePresencaOpen(true)}
+                    style={ESTILO_BOTAO_PRATEADO}
+                    className="w-full py-2.5 px-3 border border-white text-slate-900 rounded-2xl text-xs font-bold cursor-pointer transition-all flex items-center justify-center gap-2 active:scale-[0.99]"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-slate-800 stroke-[2.2]" />
+                    <span>Configurar Lembrete</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -1558,6 +1662,235 @@ export default function ConfiguracoesBarbearia({ barbearia, onUpdate }) {
         </div>
 
       </div>
+
+      {/* MODAL 1: MENSAGEM DE CONFIRMAÇÃO DE AGENDAMENTO */}
+      {modalMensagemConfirmacaoOpen && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-5 sm:p-6 max-w-lg w-full border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div
+                  style={ESTILO_BOTAO_PRATEADO}
+                  className="w-9 h-9 rounded-full border border-white text-slate-900 flex items-center justify-center shrink-0"
+                >
+                  <MessageSquare className="w-4 h-4 stroke-[2.2]" />
+                </div>
+                <div>
+                  <h3 className="font-black text-slate-900 text-sm">
+                    Mensagem de Confirmação
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Enviada no WhatsApp assim que o agendamento é concluído.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalMensagemConfirmacaoOpen(false)}
+                style={ESTILO_BOTAO_PRATEADO}
+                className="w-8 h-8 rounded-full border border-white text-slate-900 flex items-center justify-center cursor-pointer active:scale-95 shrink-0"
+              >
+                <X className="w-4 h-4 stroke-[2.2]" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-extrabold text-slate-600 uppercase tracking-wider">
+                  Variáveis disponíveis
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMensagemWhatsapp(TEMPLATE_WHATSAPP_PADRAO)}
+                  style={ESTILO_BOTAO_PRATEADO}
+                  className="px-2.5 py-1 rounded-full border border-white text-[10px] font-bold text-slate-900 cursor-pointer active:scale-95"
+                >
+                  Restaurar padrão
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {VARIAVEIS_WHATSAPP.map((v) => (
+                  <button
+                    key={v.chave}
+                    type="button"
+                    onClick={() => inserirVariavelWhatsapp(v.chave)}
+                    style={ESTILO_BOTAO_PRATEADO}
+                    className="px-2.5 py-1 rounded-full border border-white text-[10px] font-bold text-slate-900 cursor-pointer active:scale-95"
+                  >
+                    + {v.label} ({v.chave})
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <textarea
+              ref={textareaWhatsappRef}
+              rows={6}
+              value={mensagemWhatsapp}
+              onChange={(e) => setMensagemWhatsapp(e.target.value)}
+              placeholder={TEMPLATE_WHATSAPP_PADRAO}
+              className="w-full rounded-2xl p-3 text-xs leading-relaxed border border-slate-200 bg-slate-50/60 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 transition-all"
+            />
+
+            <div className="p-3 rounded-2xl bg-emerald-50/50 border border-emerald-200/70 space-y-1">
+              <span className="text-[10px] font-black uppercase tracking-wider text-emerald-800 block">
+                Prévia no WhatsApp
+              </span>
+              <pre className="text-xs whitespace-pre-wrap font-sans text-slate-800 leading-relaxed">
+                {renderizarMensagemConfirmacao(mensagemWhatsapp, {
+                  cliente: 'Diemerson',
+                  local: nome || 'Seu Estabelecimento',
+                  servico: 'Corte Degradê',
+                  profissional: 'Vidal',
+                  data: '21/11/2026',
+                  hora: '15:00',
+                  valor: 'R$ 45,00',
+                })}
+              </pre>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setModalMensagemConfirmacaoOpen(false)}
+              style={ESTILO_BOTAO_PRATEADO}
+              className="w-full py-2.5 border border-white text-slate-950 rounded-full text-xs font-black cursor-pointer active:scale-[0.99]"
+            >
+              Concluir Edição
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 2: LEMBRETE AUTOMÁTICO DE CONFIRMAÇÃO DE PRESENÇA */}
+      {modalLembretePresencaOpen && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-5 sm:p-6 max-w-lg w-full border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div
+                  style={ESTILO_BOTAO_PRATEADO}
+                  className="w-9 h-9 rounded-full border border-white text-slate-900 flex items-center justify-center shrink-0"
+                >
+                  <BellRing className="w-4 h-4 stroke-[2.2]" />
+                </div>
+                <div>
+                  <h3 className="font-black text-slate-900 text-sm">
+                    Lembrete Automático de Presença
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Confirma os horários do dia e atualiza a agenda pela resposta do cliente.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalLembretePresencaOpen(false)}
+                style={ESTILO_BOTAO_PRATEADO}
+                className="w-8 h-8 rounded-full border border-white text-slate-900 flex items-center justify-center cursor-pointer active:scale-95 shrink-0"
+              >
+                <X className="w-4 h-4 stroke-[2.2]" />
+              </button>
+            </div>
+
+            {/* PASSO 1: ATIVAR E HORÁRIO */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-slate-50 p-3 rounded-2xl border border-slate-200/80">
+              <div className="flex flex-col justify-between gap-1.5">
+                <span className="text-[10px] font-extrabold text-slate-600 uppercase tracking-wider">
+                  1. Status do envio diário
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setConfirmacaoPresencaAtiva((prev) => !prev)}
+                  style={confirmacaoPresencaAtiva ? ESTILO_BOTAO_PRATEADO : ESTILO_BOTAO_PRATEADO_PRESSIONADO}
+                  className={`h-10 px-3.5 rounded-xl border border-white text-xs font-black cursor-pointer active:scale-95 flex items-center justify-center gap-2 ${
+                    confirmacaoPresencaAtiva ? 'text-emerald-700' : 'text-slate-600'
+                  }`}
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      confirmacaoPresencaAtiva ? 'bg-emerald-500' : 'bg-slate-400'
+                    }`}
+                  />
+                  <span>{confirmacaoPresencaAtiva ? 'Ativado' : 'Desativado'}</span>
+                </button>
+              </div>
+
+              <div className="flex flex-col justify-between gap-1.5">
+                <label className="text-[10px] font-extrabold text-slate-600 uppercase tracking-wider flex items-center gap-1">
+                  <Clock className="w-3 h-3 text-slate-500" /> 2. Horário do disparo
+                </label>
+                <input
+                  type="time"
+                  value={confirmacaoPresencaHorario}
+                  onChange={(e) => setConfirmacaoPresencaHorario(e.target.value)}
+                  className="w-full h-10 bg-white border border-slate-200 rounded-xl px-3 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 transition-all"
+                />
+              </div>
+            </div>
+
+            <div className="px-3 py-2 rounded-xl bg-amber-50/70 border border-amber-200/80 text-[11px] text-amber-950 leading-snug">
+              Mantenha no texto as opções <strong>1</strong> (Confirmar), <strong>2</strong> (Alterar data) e <strong>3</strong> (Cancelar), pois o robô lê o número respondido pelo cliente.
+            </div>
+
+            {/* PASSO 2: TEXTO E VARIÁVEIS */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-extrabold text-slate-600 uppercase tracking-wider">
+                  3. Mensagem do lembrete
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMensagemConfirmacaoPresenca(TEMPLATE_LEMBRETE_PRESENCA_PADRAO)}
+                  style={ESTILO_BOTAO_PRATEADO}
+                  className="px-2.5 py-1 rounded-full border border-white text-[10px] font-bold text-slate-900 cursor-pointer active:scale-95"
+                >
+                  Restaurar padrão
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {VARIAVEIS_LEMBRETE_PRESENCA.map((v) => (
+                  <button
+                    key={v.chave}
+                    type="button"
+                    onClick={() => inserirVariavelLembretePresenca(v.chave)}
+                    style={ESTILO_BOTAO_PRATEADO}
+                    className="px-2.5 py-1 rounded-full border border-white text-[10px] font-bold text-slate-900 cursor-pointer active:scale-95"
+                  >
+                    + {v.label} ({v.chave})
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <textarea
+              ref={textareaLembretePresencaRef}
+              rows={5}
+              value={mensagemConfirmacaoPresenca}
+              onChange={(e) => setMensagemConfirmacaoPresenca(e.target.value)}
+              placeholder={TEMPLATE_LEMBRETE_PRESENCA_PADRAO}
+              className="w-full rounded-2xl p-3 text-xs leading-relaxed border border-slate-200 bg-slate-50/60 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 transition-all"
+            />
+
+            <div className="p-3 rounded-2xl bg-emerald-50/50 border border-emerald-200/70 space-y-1">
+              <span className="text-[10px] font-black uppercase tracking-wider text-emerald-800 block">
+                Prévia no WhatsApp
+              </span>
+              <pre className="text-xs whitespace-pre-wrap font-sans text-slate-800 leading-relaxed">
+                {renderizarPreviaLembretePresenca(mensagemConfirmacaoPresenca)}
+              </pre>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setModalLembretePresencaOpen(false)}
+              style={ESTILO_BOTAO_PRATEADO}
+              className="w-full py-2.5 border border-white text-slate-950 rounded-full text-xs font-black cursor-pointer active:scale-[0.99]"
+            >
+              Concluir Configuração
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* MODAL DE ENQUADRAMENTO ESTILO WHATSAPP */}
       {modalRecorte.aberto && (

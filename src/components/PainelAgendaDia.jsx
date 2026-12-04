@@ -2,9 +2,9 @@
 
 import React, { useState, useEffect } from 'react';
 import { createClient } from '@supabase/supabase-js';
-import { 
-  Calendar, CheckCircle2, DollarSign, History, X, Clock, Trash2, 
-  Check, User, Scissors, Plus, UserPlus, ChevronRight
+import {
+  Calendar, CheckCircle2, DollarSign, History, X, Clock, Trash2,
+  Check, CheckCheck, User, Scissors, Plus, UserPlus, ChevronRight, RefreshCw
 } from 'lucide-react';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -35,6 +35,66 @@ function formatBRL(value) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(num);
+}
+
+function obterEstadoPresenca(item) {
+  const statusNorm = String(item?.status || '').toLowerCase().trim();
+  const presencaCampo = String(
+    item?.confirmacao_presenca ??
+    item?.status_presenca ??
+    item?.presenca_status ??
+    item?.resposta_presenca ??
+    ''
+  )
+    .toLowerCase()
+    .trim();
+
+  const confirmadoBoolean =
+    item?.presenca_confirmada === true ||
+    item?.confirmado_presenca === true ||
+    item?.presenca === true;
+
+  if (
+    confirmadoBoolean ||
+    statusNorm === 'confirmado' ||
+    statusNorm === 'confirmada' ||
+    presencaCampo === 'confirmado' ||
+    presencaCampo === 'confirmada' ||
+    presencaCampo === 'sim' ||
+    presencaCampo === '1'
+  ) {
+    return {
+      tipo: 'confirmado',
+      texto: 'Confirmado',
+      seloClasse: 'bg-emerald-950 text-emerald-100 border-emerald-800/50',
+      iconeClasse: 'text-emerald-400',
+      icone: CheckCheck,
+    };
+  }
+
+  if (
+    statusNorm === 'reagendar' ||
+    statusNorm === 'alterar_data' ||
+    presencaCampo === 'reagendar' ||
+    presencaCampo === 'alterar_data' ||
+    presencaCampo === '2'
+  ) {
+    return {
+      tipo: 'reagendar',
+      texto: 'Alterar data',
+      seloClasse: 'bg-amber-950 text-amber-100 border-amber-800/50',
+      iconeClasse: 'text-amber-400',
+      icone: RefreshCw,
+    };
+  }
+
+  return {
+    tipo: 'pendente',
+    texto: 'Pendente',
+    seloClasse: 'bg-stone-100 text-stone-600 border-stone-200',
+    iconeClasse: 'text-stone-500',
+    icone: Clock,
+  };
 }
 
 export default function PainelAgendaDia({ profissionalId, barbeariaId, barbeariaProp, taxaComissao = 50 }) {
@@ -216,14 +276,7 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
       let query = supabase
         .from('agendamentos')
         .select(`
-          id,
-          cliente_id,
-          barbeiro_id,
-          servico_id,
-          data_hora,
-          status,
-          valor_total,
-          barbearia_id,
+          *,
           clientes:cliente_id (nome),
           servicos:servico_id (nome, preco),
           barbeiros:barbeiro_id (id, nome, foto, barbearia_id)
@@ -331,7 +384,7 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
 
       let clienteIdFinal = null;
       const clienteExistente = clientes.find(c => c.nome.toLowerCase() === novoClienteNome.toLowerCase());
-      
+
       if (clienteExistente) {
         clienteIdFinal = clienteExistente.id;
       } else {
@@ -347,7 +400,7 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
 
       const servicoObj = servicos.find(s => String(s.id) === String(servicoIdManual));
       const valorServico = servicoObj ? parseNumeroBR(servicoObj.preco || 0) : 0;
-      
+
       const dataHoraCompleta = `${dataSelecionada}T${horarioSelecionadoSlot}:00-03:00`;
 
       const { error: errAgend } = await supabase
@@ -423,8 +476,8 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
 
     const slots = [];
     const dataObj = new Date(dataSelecionada + 'T00:00:00');
-    const diaSemanaIndex = dataObj.getDay(); 
-    
+    const diaSemanaIndex = dataObj.getDay();
+
     const diasSemanaMap = ['domingo', 'segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado'];
     const nomeDiaAtual = diasSemanaMap[diaSemanaIndex];
 
@@ -462,7 +515,7 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
     const hojeIso = obterDataLocalIso();
     const isHoje = dataSelecionada === hojeIso;
     const agora = new Date();
-    
+
     const antecedenciaMinima = barbeariaObj?.antecedencia_minima_minutos ?? 30;
     const minutosAtuaisDoDia = agora.getHours() * 60 + agora.getMinutes();
     const limiteMinutosComAntecedencia = minutosAtuaisDoDia + antecedenciaMinima;
@@ -477,7 +530,7 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
       }
 
       const horaStr = `${String(h).padStart(2, '0')}:00`;
-      
+
       const slotMinutos = h * 60;
       const isPassadoOuProximo = isHoje && slotMinutos < limiteMinutosComAntecedencia;
 
@@ -535,7 +588,7 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
 
   return (
     <div className="max-w-7xl mx-auto px-2 sm:px-0 space-y-4 pb-24">
-      
+
       {erroFatal && (
         <div className="bg-red-50 border-l-4 border-red-500 p-3 rounded-2xl shadow-sm">
           <div className="text-red-700 text-xs font-medium">Erro ao carregar agenda: {erroFatal}</div>
@@ -544,7 +597,7 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
 
       {/* CARDS DO TOPO */}
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:grid-cols-4 gap-3 md:gap-4">
-        <div 
+        <div
           className="relative rounded-3xl p-4 sm:p-5 flex items-center justify-between gap-2 border border-stone-700/50 min-w-0 w-full overflow-hidden"
           style={{
             background: 'linear-gradient(135deg, #222222 0%, #111111 50%, #050505 100%)',
@@ -555,7 +608,7 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
             <span className="text-[9px] font-bold text-stone-400 uppercase tracking-wider truncate block">Agendamentos</span>
             <h3 className="text-[15px] sm:text-xl font-black text-white mt-0.5 tabular-nums leading-tight truncate">{totalAtendimentosDia}</h3>
           </div>
-          <div 
+          <div
             className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center shrink-0"
             style={{
               background: 'radial-gradient(circle at 30% 30%, #ffffff 0%, #d8e2ec 60%, #9fb3c8 100%)',
@@ -567,7 +620,7 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
           </div>
         </div>
 
-        <div 
+        <div
           className="relative rounded-3xl p-4 sm:p-5 flex items-center justify-between gap-2 border border-stone-700/50 min-w-0 w-full overflow-hidden"
           style={{
             background: 'linear-gradient(135deg, #222222 0%, #111111 50%, #050505 100%)',
@@ -578,7 +631,7 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
             <span className="text-[9px] font-bold text-stone-400 uppercase tracking-wider truncate block">Concluídos</span>
             <h3 className="text-[15px] sm:text-xl font-black text-white mt-0.5 tabular-nums leading-tight truncate">{concluidosDia}/{totalAtendimentosDia}</h3>
           </div>
-          <div 
+          <div
             className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center shrink-0"
             style={{
               background: 'radial-gradient(circle at 30% 30%, #ffffff 0%, #d8e2ec 60%, #9fb3c8 100%)',
@@ -590,7 +643,7 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
           </div>
         </div>
 
-        <div 
+        <div
           className="relative rounded-3xl p-4 sm:p-5 flex items-center justify-between gap-2 border border-stone-700/50 min-w-0 w-full overflow-hidden"
           style={{
             background: 'linear-gradient(135deg, #222222 0%, #111111 50%, #050505 100%)',
@@ -603,7 +656,7 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
               {formatBRL(valorTotalDia)}
             </h3>
           </div>
-          <div 
+          <div
             className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center shrink-0"
             style={{
               background: 'radial-gradient(circle at 30% 30%, #ffffff 0%, #d8e2ec 60%, #9fb3c8 100%)',
@@ -649,8 +702,8 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
                 type="button"
                 onClick={() => setDataSelecionada(dia.iso)}
                 className={`flex flex-col items-center justify-center py-2 px-1 rounded-2xl transition-all cursor-pointer relative ${
-                  selecionado 
-                    ? 'bg-stone-900 text-white shadow-xs scale-105 border border-stone-900' 
+                  selecionado
+                    ? 'bg-stone-900 text-white shadow-xs scale-105 border border-stone-900'
                     : 'bg-stone-50 hover:bg-stone-100 text-stone-700 border border-stone-200/70'
                 }`}
               >
@@ -758,7 +811,7 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
       </div>
 
       {/* SEÇÃO PRINCIPAL: TIMELINE COMPACTA E DINÂMICA */}
-      <div 
+      <div
         className="relative rounded-3xl p-4 sm:p-6 border border-white/80 overflow-hidden shadow-xs"
         style={{
           background: 'linear-gradient(135deg, #f7f9f8 0%, #edf1f0 50%, #e2e8e6 100%)',
@@ -775,7 +828,7 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
               {barbeiroSelecionado === 'todos' ? agendamentosPendentesDia.length : itensExibicao.filter(i => i.tipo === 'ocupado').length}
             </span>
           </h2>
-          
+
           <div className="inline-flex items-center px-3 py-1 rounded-xl text-[11px] font-bold text-stone-700 self-start sm:self-auto bg-white border border-stone-200 shadow-2xs">
             {new Date(dataSelecionada + 'T00:00:00').toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: 'short' })}
           </div>
@@ -804,13 +857,15 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
                 const preco = parseNumeroBR(item.valor_total ?? item.servicos?.preco ?? 0);
                 const emAndamento = isHorarioEmAndamento(item.data_hora);
                 const isConcluido = (item.status || '').toLowerCase() === 'concluido';
+                const estadoPresenca = obterEstadoPresenca(item);
+                const IconePresenca = estadoPresenca.icone;
 
                 return (
                   <div key={`ocupado-${item.id}-${index}`} className="relative z-10 flex items-start gap-2.5 sm:gap-4">
                     <div className="flex flex-col items-center shrink-0 pt-1">
                       <div className={`w-[18px] h-[18px] sm:w-[22px] sm:h-[22px] rounded-full flex items-center justify-center border-2 transition-all ${
-                        emAndamento 
-                          ? 'bg-stone-900 border-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.6)]' 
+                        emAndamento
+                          ? 'bg-stone-900 border-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.6)]'
                           : 'bg-stone-900 border-white shadow-xs'
                       }`}>
                         <div className={`w-1.5 h-1.5 rounded-full bg-emerald-400 ${emAndamento ? 'animate-ping' : ''}`} />
@@ -819,37 +874,52 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
 
                     <div className="flex-1 space-y-2 min-w-0">
                       <div className="bg-white rounded-2xl border border-stone-200/90 p-3 sm:p-4 shadow-2xs hover:shadow-xs transition-all space-y-2.5 relative overflow-hidden">
-                        
+
+                        {/* SELO / BANDEIRA DE CANTO SUPERIOR DIREITO */}
+                        {!isConcluido && (
+                          <div className="flex justify-end -mt-3 -mr-3 sm:-mt-4 sm:-mr-4 mb-1">
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-bl-xl border-b border-l text-[10px] font-black uppercase tracking-wider whitespace-nowrap shadow-2xs ${estadoPresenca.seloClasse}`}
+                            >
+                              <IconePresenca className={`w-3 h-3 shrink-0 ${estadoPresenca.iconeClasse}`} />
+                              <span>{estadoPresenca.texto}</span>
+                            </span>
+                          </div>
+                        )}
+
+                        {/* LINHA 1: HORÁRIO + ANDAMENTO | PREÇO */}
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="bg-stone-900 text-white text-[11px] font-black px-2.5 py-1 rounded-lg flex items-center gap-1 shadow-2xs shrink-0">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="bg-stone-900 text-white text-[11px] font-black px-2.5 py-1 rounded-lg flex items-center gap-1 shadow-2xs shrink-0 whitespace-nowrap">
                               <Clock className="w-3 h-3 text-emerald-400" />
                               {extrairHoraMinuto(item.data_hora)}
                             </span>
 
                             {emAndamento && !isConcluido && (
-                              <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md animate-pulse">
+                              <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md animate-pulse whitespace-nowrap">
                                 Em andamento
                               </span>
                             )}
 
                             {isConcluido && (
-                              <span className="bg-stone-100 text-stone-700 border border-stone-300 text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md">
+                              <span className="bg-stone-100 text-stone-700 border border-stone-300 text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md whitespace-nowrap">
                                 Concluído
                               </span>
                             )}
                           </div>
 
-                          <span className="text-stone-900 font-black text-xs sm:text-sm bg-stone-50 px-2.5 py-1 rounded-lg border border-stone-200/70 shrink-0">
+                          <span className="text-stone-900 font-black text-xs sm:text-sm bg-stone-50 px-2.5 py-1 rounded-lg border border-stone-200/70 shrink-0 whitespace-nowrap">
                             {formatBRL(preco)}
                           </span>
                         </div>
 
-                        <div className="bg-stone-100/80 text-stone-700 border border-stone-200/60 px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1.5 w-fit">
+                        {/* LINHA 2: SERVIÇO */}
+                        <div className="bg-stone-100/80 text-stone-700 border border-stone-200/60 px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1.5 w-fit max-w-full">
                           <Scissors className="w-3 h-3 text-stone-500 shrink-0" />
-                          <span>{item.servicos?.nome || 'Serviço'}</span>
+                          <span className="truncate">{item.servicos?.nome || 'Serviço'}</span>
                         </div>
 
+                        {/* LINHA 3: CLIENTE + PROFISSIONAL */}
                         <div className="flex items-center justify-between gap-2 pt-0.5">
                           <div className="min-w-0 pr-1">
                             <h3 className="font-extrabold text-stone-900 text-xs sm:text-sm tracking-tight truncate">
@@ -869,8 +939,9 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
                           )}
                         </div>
 
+                        {/* LINHA 4: AÇÕES */}
                         <div className="pt-2 border-t border-stone-100 grid grid-cols-3 gap-1.5">
-                          <button 
+                          <button
                             type="button"
                             onClick={() => concluirAgendamento(item.id)}
                             disabled={processandoId === item.id}
@@ -880,7 +951,7 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
                             <span>Concluir</span>
                           </button>
 
-                          <button 
+                          <button
                             type="button"
                             onClick={() => cancelarAgendamento(item.id)}
                             disabled={processandoId === item.id}
@@ -890,7 +961,7 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
                             <span>Cancelar</span>
                           </button>
 
-                          <button 
+                          <button
                             type="button"
                             onClick={() => excluirAgendamento(item.id)}
                             disabled={processandoId === item.id}
@@ -948,7 +1019,7 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
       {/* MODAL PRINCIPAL DE AGENDAMENTO MANUAL */}
       {modalAgendamentoOpen && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
-          <div 
+          <div
             onClick={() => setModalAgendamentoOpen(false)}
             className="fixed inset-0 bg-stone-950/50 backdrop-blur-sm transition-opacity"
           />
@@ -964,7 +1035,7 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
                   <p className="text-xs text-stone-500">Horário: <strong className="text-stone-900">{horarioSelecionadoSlot}</strong> em {new Date(dataSelecionada + 'T00:00:00').toLocaleDateString('pt-BR')}</p>
                 </div>
               </div>
-              <button 
+              <button
                 type="button"
                 onClick={() => setModalAgendamentoOpen(false)}
                 className="w-9 h-9 rounded-full bg-stone-100 border border-stone-200 flex items-center justify-center text-stone-600 hover:bg-stone-200 transition-colors cursor-pointer"
@@ -976,8 +1047,8 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
             <form onSubmit={criarAgendamentoManual} className="space-y-4">
               <div className="space-y-1">
                 <label className="text-[10px] font-black uppercase tracking-wider text-stone-500">Nome do Cliente:</label>
-                <input 
-                  type="text" 
+                <input
+                  type="text"
                   required
                   placeholder="Ex: João da Silva"
                   value={novoClienteNome}
@@ -988,8 +1059,8 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
 
               <div className="space-y-1">
                 <label className="text-[10px] font-black uppercase tracking-wider text-stone-500">Telefone / WhatsApp (Opcional):</label>
-                <input 
-                  type="text" 
+                <input
+                  type="text"
                   placeholder="(00) 00000-0000"
                   value={novoClienteTelefone}
                   onChange={(e) => setNovoClienteTelefone(e.target.value)}
@@ -1032,10 +1103,10 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     {barbeiroSelecionadoObj?.foto ? (
-                      <img 
-                        src={barbeiroSelecionadoObj.foto} 
-                        alt="Profissional" 
-                        className="w-8 h-8 rounded-xl object-cover border border-stone-200 shrink-0" 
+                      <img
+                        src={barbeiroSelecionadoObj.foto}
+                        alt="Profissional"
+                        className="w-8 h-8 rounded-xl object-cover border border-stone-200 shrink-0"
                       />
                     ) : (
                       <div className="w-8 h-8 rounded-xl bg-white border border-stone-200 text-stone-800 font-black flex items-center justify-center text-xs shrink-0">
@@ -1168,13 +1239,13 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
       {/* MODAL DE HISTÓRICO */}
       {modalHistoricoOpen && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
-          <div 
+          <div
             onClick={() => setModalHistoricoOpen(false)}
             className="fixed inset-0 bg-stone-950/50 backdrop-blur-sm transition-opacity"
           />
 
           <div className="relative w-full max-w-3xl max-h-[85vh] bg-stone-100 rounded-[2.5rem] p-6 sm:p-8 shadow-2xl border border-white/80 z-10 flex flex-col overflow-hidden">
-            
+
             <div className="flex items-center justify-between pb-5 border-b border-stone-300/60">
               <div className="flex items-center space-x-3">
                 <div className="w-10 h-10 rounded-2xl bg-[#222222] text-white flex items-center justify-center shadow-md">
@@ -1185,7 +1256,7 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
                   <p className="text-xs text-stone-500">Consulte e filtre todos os registros do sistema.</p>
                 </div>
               </div>
-              <button 
+              <button
                 type="button"
                 onClick={() => setModalHistoricoOpen(false)}
                 className="w-10 h-10 rounded-full bg-white border border-stone-200 flex items-center justify-center text-stone-600 hover:bg-stone-100 transition-colors cursor-pointer shadow-xs"
@@ -1198,16 +1269,16 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
               <div className="flex flex-col space-y-1">
                 <label className="text-[10px] font-bold uppercase tracking-wider text-stone-500">Filtrar por Data:</label>
                 <div className="relative flex items-center">
-                  <input 
-                    type="date" 
-                    value={filtroDataHistorico || ''} 
+                  <input
+                    type="date"
+                    value={filtroDataHistorico || ''}
                     onChange={(e) => setFiltroDataHistorico(e.target.value)}
                     className="w-full bg-white border border-stone-200 rounded-2xl px-4 py-2.5 text-xs font-medium text-stone-800 focus:outline-none focus:border-stone-900 shadow-xs"
                   />
                   {filtroDataHistorico && (
-                    <button 
+                    <button
                       type="button"
-                      onClick={() => setFiltroDataHistorico('')} 
+                      onClick={() => setFiltroDataHistorico('')}
                       className="absolute right-3 text-xs text-stone-500 hover:text-stone-900 font-bold"
                     >
                       Limpar
@@ -1218,13 +1289,14 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
 
               <div className="flex flex-col space-y-1">
                 <label className="text-[10px] font-bold uppercase tracking-wider text-stone-500">Filtrar por Status:</label>
-                <select 
+                <select
                   value={filtroStatusHistorico}
                   onChange={(e) => setFiltroStatusHistorico(e.target.value)}
                   className="w-full bg-white border border-stone-200 rounded-2xl px-4 py-2.5 text-xs font-medium text-stone-800 focus:outline-none focus:border-stone-900 shadow-xs"
                 >
                   <option value="todos">Todos os Status</option>
                   <option value="agendado">Agendados</option>
+                  <option value="confirmado">Confirmados</option>
                   <option value="concluido">Concluídos</option>
                   <option value="cancelado">Cancelados</option>
                 </select>
@@ -1253,6 +1325,7 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
                             </span>
                             <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase ${
                               statusAtual === 'concluido' ? 'bg-[#222222] text-white' :
+                              statusAtual === 'confirmado' ? 'bg-emerald-950 text-emerald-100' :
                               statusAtual === 'cancelado' ? 'bg-red-100 text-red-800' : 'bg-stone-200 text-stone-800'
                             }`}>
                               {item.status || 'agendado'}
@@ -1284,7 +1357,7 @@ export default function PainelAgendaDia({ profissionalId, barbeariaId, barbearia
                             </button>
                           )}
 
-                          <button 
+                          <button
                             type="button"
                             onClick={() => excluirAgendamento(item.id)}
                             disabled={processandoId === item.id}
